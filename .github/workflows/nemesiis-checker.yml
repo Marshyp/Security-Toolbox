@@ -2,6 +2,11 @@ name: NemesIIS exposure check
 
 on:
   workflow_dispatch:
+    inputs:
+      target:
+        description: Host or URL to check
+        required: true
+        type: string
 
 permissions: {}
 
@@ -10,13 +15,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      NEMESIIS_TARGET: ${{ vars.NEMESIIS_TARGET }}
+      NEMESIIS_TARGET: ${{ inputs.target }}
     steps:
       - name: Validate target
         shell: bash
         run: |
           if [[ -z "${NEMESIIS_TARGET//[[:space:]]/}" ]]; then
-            echo "::error::Set the NEMESIIS_TARGET Actions variable to an authorised host or URL."
+            echo "::error::Enter an authorised host or URL to check."
             exit 1
           fi
 
