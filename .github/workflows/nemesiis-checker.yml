@@ -1,0 +1,72 @@
+name: NemesIIS exposure check
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      NEMESIIS_TARGET: ${{ vars.NEMESIIS_TARGET }}
+    steps:
+      - name: Validate target
+        shell: bash
+        run: |
+          if [[ -z "${NEMESIIS_TARGET//[[:space:]]/}" ]]; then
+            echo "::error::Set the NEMESIIS_TARGET Actions variable to an authorised host or URL."
+            exit 1
+          fi
+
+      - name: Download pinned checker
+        shell: bash
+        run: |
+          curl --fail --silent --show-error --location \
+            --output check_nemesiis.py \
+            https://raw.githubusercontent.com/Cytadel-Cyber/nemesiis-checker/00d33ce65e6de14494b79f022b1cba129642cd4a/check_nemesiis.py
+
+      - name: Run exposure check
+        id: scan
+        shell: bash
+        run: |
+          mkdir -p results
+          python3 check_nemesiis.py --no-banner -o results/nemesiis -- "$NEMESIIS_TARGET"
+
+      - name: Summarise verdict
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+
+          with open("results/nemesiis.json", encoding="utf-8") as report:
+              results = json.load(report)["results"]
+          if len(results) != 1:
+              raise ValueError(f"Expected one result, got {len(results)}")
+          verdict = results[0]["result"]
+          known = {
+              "VULNERABLE", "POTENTIALLY VULNERABLE", "UNCONFIRMED",
+              "PATCHED", "NOT AFFECTED", "UNREACHABLE",
+          }
+          if verdict not in known:
+              raise ValueError(f"Unexpected checker verdict: {verdict!r}")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write(f"## NemesIIS exposure check\n\nVerdict: **{verdict}**\n\n")
+              summary.write("See the workflow log and report artifact for details. ")
+              summary.write("Confirm patch status on the host; remote results are indicative.\n")
+          if verdict in {"VULNERABLE", "POTENTIALLY VULNERABLE", "UNCONFIRMED", "UNREACHABLE"}:
+              print(f"::warning::NemesIIS verdict: {verdict}. Review the report.")
+          PY
+
+      - name: Upload reports
+        if: ${{ always() && steps.scan.outcome != 'skipped' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: nemesiis-report
+          path: |
+            results/nemesiis.csv
+            results/nemesiis.json
+          if-no-files-found: warn
+          retention-days: 7
